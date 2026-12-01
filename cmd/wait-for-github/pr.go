@@ -23,6 +23,8 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
+	"time"
 
 	"log/slog"
 
@@ -48,14 +50,15 @@ type prConfig struct {
 	repo  string
 	pr    int
 
-	commitInfoFile  string
-	excludes        []string
-	ignoreFailedCI  bool
-	exitOnConflict  bool
-	actionRetries   int
-	autoMerge       bool
-	autoMergeMethod string
-	writer          fileWriter
+	commitInfoFile       string
+	excludes             []string
+	ignoreFailedCI       bool
+	ciFailureGracePeriod time.Duration
+	exitOnConflict       bool
+	actionRetries        int
+	autoMerge            bool
+	autoMergeMethod      string
+	writer               fileWriter
 }
 
 var (
@@ -132,17 +135,18 @@ func parsePRArguments(ctx context.Context, cmd *cli.Command, logger *slog.Logger
 	}
 
 	return prConfig{
-		owner:           owner,
-		repo:            repo,
-		pr:              n,
-		commitInfoFile:  cmd.String("commit-info-file"),
-		excludes:        excludes,
-		ignoreFailedCI:  cmd.Bool("ignore-failed-ci"),
-		exitOnConflict:  cmd.Bool("exit-on-conflict"),
-		actionRetries:   int(cmd.Int("action-retries")),
-		autoMerge:       cmd.Bool("auto-merge"),
-		autoMergeMethod: cmd.String("auto-merge-method"),
-		writer:          osFileWriter{},
+		owner:                owner,
+		repo:                 repo,
+		pr:                   n,
+		commitInfoFile:       cmd.String("commit-info-file"),
+		excludes:             excludes,
+		ignoreFailedCI:       cmd.Bool("ignore-failed-ci"),
+		ciFailureGracePeriod: cmd.Duration("ci-failure-grace-period"),
+		exitOnConflict:       cmd.Bool("exit-on-conflict"),
+		actionRetries:        int(cmd.Int("action-retries")),
+		autoMerge:            cmd.Bool("auto-merge"),
+		autoMergeMethod:      cmd.String("auto-merge-method"),
+		writer:               osFileWriter{},
 	}, nil
 }
 
@@ -165,10 +169,11 @@ type checkMergedAndOverallCI interface {
 
 type prCheck struct {
 	prConfig
-	githubClient checkMergedAndOverallCI
-	logger       *slog.Logger
-	retriesDone  int
-	dirtyPolls   int
+	githubClient           checkMergedAndOverallCI
+	logger                 *slog.Logger
+	retriesDone            int
+	dirtyPolls             int
+	ciFailureGraceDeadline time.Time
 }
 
 func (pr *prCheck) Check(ctx context.Context) error {
@@ -237,10 +242,20 @@ func (pr *prCheck) Check(ctx context.Context) error {
 
 	status, err := pr.githubClient.GetCIStatus(ctx, pr.owner, pr.repo, sha, pr.excludes)
 	if err != nil {
+		// GitHub can withhold CI status even when the PR itself is readable.
+		if strings.Contains(err.Error(), "has an IP allow list enabled") {
+			pr.logger.WarnContext(ctx, "GitHub IP allow list blocked CI status, continuing to wait for PR", "error", err)
+			return nil
+		}
 		return err
 	}
 
 	if status == github.CIStatusFailed {
+		if remaining := time.Until(pr.ciFailureGraceDeadline); remaining > 0 {
+			pr.logger.InfoContext(ctx, "CI failed during grace period, continuing to wait", "remaining", remaining)
+			return nil
+		}
+
 		var shouldContinue bool
 		shouldContinue, pr.retriesDone = utils.TryRerunFailedWorkflows(ctx, pr.githubClient, pr.logger, pr.owner, pr.repo, sha, pr.actionRetries, pr.retriesDone)
 		if shouldContinue {
@@ -279,9 +294,10 @@ func (pr *prCheck) Check(ctx context.Context) error {
 
 func checkPRMerged(timeoutCtx context.Context, githubClient checkMergedAndOverallCI, cfg *config, prConf *prConfig) error {
 	checkPRMergedOrClosed := &prCheck{
-		githubClient: githubClient,
-		prConfig:     *prConf,
-		logger:       cfg.logger,
+		githubClient:           githubClient,
+		prConfig:               *prConf,
+		logger:                 cfg.logger,
+		ciFailureGraceDeadline: time.Now().Add(prConf.ciFailureGracePeriod),
 	}
 
 	return utils.RunUntilCancelledOrTimeout(timeoutCtx, cfg.logger, checkPRMergedOrClosed, cfg.recheckInterval)
@@ -327,6 +343,19 @@ func prCommand(cfg *config) *cli.Command {
 				Sources: cli.NewValueSourceChain(
 					cli.EnvVar("GITHUB_EXIT_ON_CONFLICT"),
 				),
+			},
+			&cli.DurationFlag{
+				Name:  "ci-failure-grace-period",
+				Usage: "Time after polling starts before acting on failed CI checks. Set to 0 to disable.",
+				Sources: cli.NewValueSourceChain(
+					cli.EnvVar("GITHUB_CI_FAILURE_GRACE_PERIOD"),
+				),
+				Validator: func(duration time.Duration) error {
+					if duration < 0 {
+						return fmt.Errorf("CI failure grace period must be non-negative")
+					}
+					return nil
+				},
 			},
 			&cli.IntFlag{
 				Name:  "action-retries",

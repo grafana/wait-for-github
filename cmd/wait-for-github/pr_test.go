@@ -519,6 +519,58 @@ func TestPRCheckRateLimitRetry(t *testing.T) {
 	require.Equal(t, 2, client.calls, "expected exactly two calls: one rate-limited, one successful")
 }
 
+type blockedCIThenMergedClient struct {
+	fakeGithubClientPRCheck
+	polls int
+}
+
+func (c *blockedCIThenMergedClient) IsPRMergedOrClosed(ctx context.Context, owner, repo string, pr int) (string, bool, int64, error) {
+	c.polls++
+	if c.polls == 1 {
+		return "", false, 0, nil
+	}
+	return "abc123", true, 1234567890, nil
+}
+
+func TestPRCheckContinuesWhenCIQueryHitsIPAllowList(t *testing.T) {
+	t.Parallel()
+
+	client := &blockedCIThenMergedClient{fakeGithubClientPRCheck: fakeGithubClientPRCheck{
+		HeadSHA:          "def456",
+		getCIStatusError: fmt.Errorf("failed to query GitHub: Although you appear to have the correct authorization credentials, the 'cursor' organization has an IP allow list enabled, and your IP address is not permitted to access this resource"),
+	}}
+	cfg := &config{logger: testLogger, recheckInterval: time.Millisecond}
+	prConf := &prConfig{owner: "owner", repo: "repo", pr: 1, autoMerge: true}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+
+	err := checkPRMerged(ctx, client, cfg, prConf)
+
+	var exitErr cli.ExitCoder
+	require.ErrorAs(t, err, &exitErr)
+	require.Zero(t, exitErr.ExitCode())
+	require.Equal(t, 2, client.polls)
+	require.Zero(t, client.MergeCalledCount)
+}
+
+func TestPRCheckCIFailureGracePeriod(t *testing.T) {
+	t.Parallel()
+
+	pr := &prCheck{
+		githubClient:           &fakeGithubClientPRCheck{CIStatus: github.CIStatusFailed},
+		logger:                 testLogger,
+		ciFailureGraceDeadline: time.Now().Add(10 * time.Minute),
+	}
+
+	require.NoError(t, pr.Check(t.Context()))
+
+	pr.ciFailureGraceDeadline = time.Now().Add(-time.Second)
+	var exitErr cli.ExitCoder
+	require.ErrorAs(t, pr.Check(t.Context()), &exitErr)
+	require.Equal(t, 1, exitErr.ExitCode())
+	require.EqualError(t, exitErr, "CI failed")
+}
+
 func TestParsePRArguments(t *testing.T) {
 	t.Parallel()
 
