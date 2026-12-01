@@ -19,11 +19,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"log/slog"
@@ -242,24 +242,26 @@ func (pr *prCheck) Check(ctx context.Context) error {
 
 	status, err := pr.githubClient.GetCIStatus(ctx, pr.owner, pr.repo, sha, pr.excludes)
 	if err != nil {
-		// GitHub can withhold CI status even when the PR itself is readable.
-		if strings.Contains(err.Error(), "has an IP allow list enabled") {
-			pr.logger.WarnContext(ctx, "GitHub IP allow list blocked CI status, continuing to wait for PR", "error", err)
-			return nil
+		// Let the polling loop honor GitHub's rate-limit backoff.
+		var rateLimit *github.GitHubRateLimitError
+		var abuseLimit *github.GitHubAbuseRateLimitError
+		if errors.As(err, &rateLimit) || errors.As(err, &abuseLimit) {
+			return err
 		}
-		return err
+		pr.logger.WarnContext(ctx, "failed to query CI status, continuing to wait for PR", "error", err)
+		return nil
 	}
 
 	if status == github.CIStatusFailed {
-		if remaining := time.Until(pr.ciFailureGraceDeadline); remaining > 0 {
-			pr.logger.InfoContext(ctx, "CI failed during grace period, continuing to wait", "remaining", remaining)
-			return nil
-		}
-
 		var shouldContinue bool
 		shouldContinue, pr.retriesDone = utils.TryRerunFailedWorkflows(ctx, pr.githubClient, pr.logger, pr.owner, pr.repo, sha, pr.actionRetries, pr.retriesDone)
 		if shouldContinue {
 			return nil // Continue waiting
+		}
+
+		if remaining := time.Until(pr.ciFailureGraceDeadline); remaining > 0 {
+			pr.logger.InfoContext(ctx, "CI failed during grace period, continuing to wait", "remaining", remaining)
+			return nil
 		}
 
 		pr.logger.InfoContext(ctx, "CI failed, exiting")
@@ -346,7 +348,7 @@ func prCommand(cfg *config) *cli.Command {
 			},
 			&cli.DurationFlag{
 				Name:  "ci-failure-grace-period",
-				Usage: "Time after polling starts before acting on failed CI checks. Set to 0 to disable.",
+				Usage: "Time after polling starts before failed CI can end the wait. Set to 0 to disable.",
 				Sources: cli.NewValueSourceChain(
 					cli.EnvVar("GITHUB_CI_FAILURE_GRACE_PERIOD"),
 				),

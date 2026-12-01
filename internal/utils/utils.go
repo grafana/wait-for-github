@@ -66,8 +66,7 @@ func TryRerunFailedWorkflows(ctx context.Context, client github.RerunFailedWorkf
 		return true, retriesDone
 	}
 
-	// No workflows were rerun and none are in progress, fail immediately
-	logger.InfoContext(ctx, "CI failed with no GitHub Actions to retry, exiting")
+	logger.InfoContext(ctx, "CI failed with no GitHub Actions to retry")
 	return false, retriesDone
 }
 

@@ -47,7 +47,7 @@ inputs:
     required: false
     default: "false"
   ci-failure-grace-period:
-    description: 'Time to wait before acting on failed CI checks. Only used when wait-for is "pr"'
+    description: 'Time to wait before exiting due to failed CI. Only used when wait-for is "pr"'
     required: false
     default: "0s"
   action-retries:
