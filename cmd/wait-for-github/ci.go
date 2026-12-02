@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/grafana/wait-for-github/internal/github"
 	"github.com/grafana/wait-for-github/internal/logging"
@@ -36,9 +37,10 @@ type ciConfig struct {
 	ref   string
 
 	// options
-	checks        []string
-	excludes      []string
-	actionRetries int
+	checks               []string
+	excludes             []string
+	actionRetries        int
+	ciFailureGracePeriod time.Duration
 }
 
 var (
@@ -120,12 +122,13 @@ func parseCIArguments(ctx context.Context, cmd *cli.Command, logger *slog.Logger
 	}
 
 	return ciConfig{
-		owner:         owner,
-		repo:          repo,
-		ref:           ref,
-		checks:        cmd.StringSlice("check"),
-		excludes:      cmd.StringSlice("exclude"),
-		actionRetries: cmd.Int("action-retries"),
+		owner:                owner,
+		repo:                 repo,
+		ref:                  ref,
+		checks:               cmd.StringSlice("check"),
+		excludes:             cmd.StringSlice("exclude"),
+		actionRetries:        cmd.Int("action-retries"),
+		ciFailureGracePeriod: cmd.Duration("ci-failure-grace-period"),
 	}, nil
 }
 
@@ -150,14 +153,15 @@ func handleCIStatus(logger *slog.Logger, status github.CIStatus, url string) cli
 }
 
 type checkAllCI struct {
-	githubClient  checkCIStatusWithRerun
-	owner         string
-	repo          string
-	ref           string
-	excludes      []string
-	logger        *slog.Logger
-	actionRetries int
-	retriesDone   int
+	githubClient           checkCIStatusWithRerun
+	owner                  string
+	repo                   string
+	ref                    string
+	excludes               []string
+	logger                 *slog.Logger
+	actionRetries          int
+	retriesDone            int
+	ciFailureGraceDeadline time.Time
 }
 
 func (ci *checkAllCI) Check(ctx context.Context) error {
@@ -166,10 +170,19 @@ func (ci *checkAllCI) Check(ctx context.Context) error {
 		return err
 	}
 
+	return ci.handleStatus(ctx, status)
+}
+
+func (ci *checkAllCI) handleStatus(ctx context.Context, status github.CIStatus) error {
 	if status == github.CIStatusFailed {
 		var shouldContinue bool
 		shouldContinue, ci.retriesDone = utils.TryRerunFailedWorkflows(ctx, ci.githubClient, ci.logger, ci.owner, ci.repo, ci.ref, ci.actionRetries, ci.retriesDone)
 		if shouldContinue {
+			return nil
+		}
+
+		if remaining := time.Until(ci.ciFailureGraceDeadline); remaining > 0 {
+			ci.logger.InfoContext(ctx, "CI failed during grace period, continuing to wait", "remaining", remaining)
 			return nil
 		}
 	}
@@ -190,12 +203,7 @@ func (ci *checkSpecificCI) Check(ctx context.Context) error {
 	}
 
 	if status == github.CIStatusFailed {
-		ci.logger.InfoContext(ctx, "CI check failed, not waiting for other checks", "failed_checks", strings.Join(interestingChecks, ", "))
-		var shouldContinue bool
-		shouldContinue, ci.retriesDone = utils.TryRerunFailedWorkflows(ctx, ci.githubClient, ci.logger, ci.owner, ci.repo, ci.ref, ci.actionRetries, ci.retriesDone)
-		if shouldContinue {
-			return nil
-		}
+		ci.logger.InfoContext(ctx, "CI check failed", "failed_checks", strings.Join(interestingChecks, ", "))
 	}
 
 	// we didn't find any failed checks, and not all checks are finished, so
@@ -204,7 +212,7 @@ func (ci *checkSpecificCI) Check(ctx context.Context) error {
 		ci.logger.InfoContext(ctx, "CI checks are not finished yet", "waiting_for", strings.Join(interestingChecks, ", "))
 	}
 
-	return handleCIStatus(ci.logger, status, urlFor(ci.owner, ci.repo, ci.ref))
+	return ci.handleStatus(ctx, status)
 }
 
 func checkCIStatus(timeoutCtx context.Context, githubClient checkCIStatusWithRerun, cfg *config, ciConf *ciConfig) error {
@@ -212,13 +220,14 @@ func checkCIStatus(timeoutCtx context.Context, githubClient checkCIStatusWithRer
 	logger.InfoContext(timeoutCtx, "checking CI status")
 
 	all := &checkAllCI{
-		githubClient:  githubClient,
-		owner:         ciConf.owner,
-		repo:          ciConf.repo,
-		ref:           ciConf.ref,
-		excludes:      ciConf.excludes,
-		logger:        cfg.logger,
-		actionRetries: ciConf.actionRetries,
+		githubClient:           githubClient,
+		owner:                  ciConf.owner,
+		repo:                   ciConf.repo,
+		ref:                    ciConf.ref,
+		excludes:               ciConf.excludes,
+		logger:                 cfg.logger,
+		actionRetries:          ciConf.actionRetries,
+		ciFailureGraceDeadline: time.Now().Add(ciConf.ciFailureGracePeriod),
 	}
 
 	specific := &checkSpecificCI{
@@ -279,6 +288,7 @@ func ciCommand(cfg *config) *cli.Command {
 					cli.EnvVar("GITHUB_CI_EXCLUDE"),
 				),
 			},
+			ciFailureGracePeriodFlag(),
 			&cli.IntFlag{
 				Name:  "action-retries",
 				Usage: "Number of times to retry failed GitHub Actions before failing. Set to 0 to disable retries.",
@@ -292,4 +302,20 @@ func ciCommand(cfg *config) *cli.Command {
 
 func urlFor(owner, repo, ref string) string {
 	return fmt.Sprintf("https://github.com/%s/%s/commit/%s", owner, repo, ref)
+}
+
+func ciFailureGracePeriodFlag() *cli.DurationFlag {
+	return &cli.DurationFlag{
+		Name:  "ci-failure-grace-period",
+		Usage: "Time after polling starts before failed CI can end the wait. Set to 0 to disable.",
+		Sources: cli.NewValueSourceChain(
+			cli.EnvVar("GITHUB_CI_FAILURE_GRACE_PERIOD"),
+		),
+		Validator: func(duration time.Duration) error {
+			if duration < 0 {
+				return fmt.Errorf("CI failure grace period must be non-negative")
+			}
+			return nil
+		},
+	}
 }

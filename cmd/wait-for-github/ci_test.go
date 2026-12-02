@@ -439,3 +439,57 @@ func TestCheckCIActionRetries(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckCIFailureGracePeriod(t *testing.T) {
+	t.Parallel()
+
+	for _, namedChecks := range []bool{false, true} {
+		client := &FakeCIStatusChecker{status: github.CIStatusFailed}
+		all := &checkAllCI{
+			githubClient:           client,
+			logger:                 testLogger,
+			actionRetries:          2,
+			ciFailureGraceDeadline: time.Now().Add(time.Minute),
+		}
+		check := all.Check
+		if namedChecks {
+			specific := &checkSpecificCI{checkAllCI: all, checks: []string{"test"}}
+			check = specific.Check
+		}
+
+		ctx := context.Background()
+		require.NoError(t, check(ctx))
+		require.Equal(t, 1, client.RerunCalledCount)
+
+		client.status = github.CIStatusPassed
+		var result cli.ExitCoder
+		require.ErrorAs(t, check(ctx), &result)
+		require.Zero(t, result.ExitCode())
+
+		client.status = github.CIStatusFailed
+		all.ciFailureGraceDeadline = time.Now().Add(-time.Second)
+		require.ErrorAs(t, check(ctx), &result)
+		require.Equal(t, 1, result.ExitCode())
+	}
+}
+
+func TestCIFailureGracePeriodConfig(t *testing.T) {
+	for _, args := range [][]string{
+		{"ci", "--ci-failure-grace-period=2m", "https://github.com/owner/repo/pull/123"},
+		{"ci", "https://github.com/owner/repo/pull/123"},
+	} {
+		envValue := "2m"
+		if len(args) == 3 {
+			envValue = "1m"
+		}
+		t.Setenv("GITHUB_CI_FAILURE_GRACE_PERIOD", envValue)
+		command := ciCommand(&config{logger: testLogger})
+		command.Action = func(ctx context.Context, cmd *cli.Command) error {
+			cfg, err := parseCIArguments(ctx, cmd, testLogger, "ci")
+			require.NoError(t, err)
+			require.Equal(t, 2*time.Minute, cfg.ciFailureGracePeriod)
+			return nil
+		}
+		require.NoError(t, command.Run(t.Context(), args))
+	}
+}

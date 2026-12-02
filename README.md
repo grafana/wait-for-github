@@ -94,6 +94,7 @@ USAGE:
 
 OPTIONS:
    --action-retries value    Number of times to retry failed GitHub Actions before failing. Set to 0 to disable retries. (default: 0) [$GITHUB_ACTION_RETRIES]
+   --ci-failure-grace-period value  Time after polling starts before failed CI can end the wait. (default: 0s) [$GITHUB_CI_FAILURE_GRACE_PERIOD]
    --check value, -c value [ --check value, -c value ]  Check the status of a specific CI check. By default, the status of all required checks is checked. [$GITHUB_CI_CHECKS]
    --exclude value, -x value [ --exclude value, -x value ]  Exclude the status of a specific CI check. Argument ignored if checks are specified individually. By default, the status of all checks is checked. [$GITHUB_CI_EXCLUDE]
    --help, -h  show help (default: false)
@@ -101,6 +102,8 @@ OPTIONS:
 
 This command will wait for CI checks to finish for a ref or PR URL. If they finish
 successfully it will exit `0` and otherwise it will exit `1`.
+Set `--ci-failure-grace-period=2m` to keep polling failed checks for the first
+two minutes. Configured workflow retries still run during that period.
 
 To automatically retry failed GitHub Actions workflows, use the `--action-retries`
 flag. For example, `--action-retries 2` will retry failed workflows up to 2 times

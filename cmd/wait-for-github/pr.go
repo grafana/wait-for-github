@@ -346,19 +346,7 @@ func prCommand(cfg *config) *cli.Command {
 					cli.EnvVar("GITHUB_EXIT_ON_CONFLICT"),
 				),
 			},
-			&cli.DurationFlag{
-				Name:  "ci-failure-grace-period",
-				Usage: "Time after polling starts before failed CI can end the wait. Set to 0 to disable.",
-				Sources: cli.NewValueSourceChain(
-					cli.EnvVar("GITHUB_CI_FAILURE_GRACE_PERIOD"),
-				),
-				Validator: func(duration time.Duration) error {
-					if duration < 0 {
-						return fmt.Errorf("CI failure grace period must be non-negative")
-					}
-					return nil
-				},
-			},
+			ciFailureGracePeriodFlag(),
 			&cli.IntFlag{
 				Name:  "action-retries",
 				Usage: "Number of times to retry failed GitHub Actions before failing. Set to 0 to disable retries.",
