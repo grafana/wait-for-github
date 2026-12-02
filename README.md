@@ -62,6 +62,7 @@ USAGE:
 
 OPTIONS:
    --action-retries value    Number of times to retry failed GitHub Actions before failing. Set to 0 to disable retries. (default: 0) [$GITHUB_ACTION_RETRIES]
+   --ci-failure-grace-period value  Time to wait before failed CI can end the wait. (default: 0s) [$GITHUB_CI_FAILURE_GRACE_PERIOD]
    --commit-info-file value  Path to a file which the commit info will be written. The file will be overwritten if it already exists.
    --exclude value, -x value [ --exclude value, -x value ]  Exclude the status of a specific CI check from failing the wait. By default, a failed status check will exit the pr wait command. [$GITHUB_CI_EXCLUDE]
    --ignore-failed-ci        Continue waiting for PR merge/close even if CI checks fail. Defaults to false. [$GITHUB_IGNORE_FAILED_CI]
@@ -74,6 +75,9 @@ being merged it will exit with code `1` (failure).
 
 By default, the command will also exit with code `1` if the CI checks on the PR
 fail. This behavior can be disabled by setting `--ignore-failed-ci=true`.
+Set `--ci-failure-grace-period=10m` to delay exiting due to failed CI for the
+first ten minutes. Configured workflow retries still run during that period.
+A merge or close still ends the wait immediately.
 
 To automatically retry failed GitHub Actions workflows, use the `--action-retries`
 flag. For example, `--action-retries 2` will retry failed workflows up to 2 times
@@ -169,6 +173,11 @@ which are not added immediately.
 #### `action-retries`
 
 Number of times to retry failed GitHub Actions before failing. Optional. Default is `0` (no retries).
+
+#### `ci-failure-grace-period`
+
+Time to wait before exiting due to failed CI, in Go duration format (for
+example, `10m`). Only used when `wait-for` is set to `"pr"`. Default is `0s`.
 
 #### `interval`
 
