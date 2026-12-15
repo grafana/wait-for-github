@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.5](https://github.com/grafana/wait-for-github/compare/v1.7.4...v1.7.5) (2026-12-15)
+
+
+### 🐛 Bug Fixes
+
+* **deps:** update module github.com/urfave/cli/v3 to v3.15.0 ([#697](https://github.com/grafana/wait-for-github/issues/697)) ([97f137e](https://github.com/grafana/wait-for-github/commit/97f137eae824535fb0edebf463792305e1d1dfdf))
+* **security/unknown/:** update go toolchain directive to v1.27.5 [security] ([#691](https://github.com/grafana/wait-for-github/issues/691)) ([be1926f](https://github.com/grafana/wait-for-github/commit/be1926f15b21b09afadc92dc8085366b0b866d59))
+
 ## [1.7.4](https://github.com/grafana/wait-for-github/compare/v1.7.3...v1.7.4) (2026-12-02)
 
 
