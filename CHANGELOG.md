@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.7.5](https://github.com/grafana/wait-for-github/compare/v1.7.4...v1.7.5) (2026-12-22)
+
+
+### 🐛 Bug Fixes
+
+* **deps:** update module github.com/urfave/cli/v3 to v3.15.0 ([#697](https://github.com/grafana/wait-for-github/issues/697)) ([97f137e](https://github.com/grafana/wait-for-github/commit/97f137eae824535fb0edebf463792305e1d1dfdf))
+* **deps:** update module github.com/urfave/cli/v3 to v3.16.0 ([#698](https://github.com/grafana/wait-for-github/issues/698)) ([fc0ef06](https://github.com/grafana/wait-for-github/commit/fc0ef0681a06a8020a85bae2f357fbbc98279be3))
+* **deps:** update module golang.org/x/term to v0.49.0 ([#694](https://github.com/grafana/wait-for-github/issues/694)) ([71b5cbc](https://github.com/grafana/wait-for-github/commit/71b5cbc95649232ff34fc90304c2fb7b1e42d983))
+* **security/unknown/:** update go toolchain directive to v1.27.5 [security] ([#691](https://github.com/grafana/wait-for-github/issues/691)) ([be1926f](https://github.com/grafana/wait-for-github/commit/be1926f15b21b09afadc92dc8085366b0b866d59))
+
+
+### 🔧 Miscellaneous Chores
+
+* **deps:** update github/codeql-action action to v4.39.7 ([#688](https://github.com/grafana/wait-for-github/issues/688)) ([1a49cf7](https://github.com/grafana/wait-for-github/commit/1a49cf7c6cc34779ceeacbea8309c1a8abadec46))
+* **deps:** update googleapis/release-please-action action to v5.0.4 ([#692](https://github.com/grafana/wait-for-github/issues/692)) ([031f6f9](https://github.com/grafana/wait-for-github/commit/031f6f900d677092ef2985cac54e890b2901e12c))
+
 ## [1.7.4](https://github.com/grafana/wait-for-github/compare/v1.7.3...v1.7.4) (2026-12-02)
 
 
