@@ -29,7 +29,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: grafana/shared-workflows/.github/workflows/docker-build-push-multiarch.yml@cdfa828a8c3148777e8b91d326ff2ed355be4631 # main
+    uses: grafana/shared-workflows/.github/workflows/docker-build-push-multiarch.yml@9d61c305eb5b8d029b20f6c0d24918db7c81b820 # main
     with:
       platforms: linux/amd64,linux/arm64
       tags: |
